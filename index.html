@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FF Tournament - User Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    
+    <style>
+        body { background-color: #0f172a; color: white; }
+        .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .accent-gradient { background: linear-gradient(90deg, #f97316 0%, #ea580c 100%); }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <header class="flex justify-between items-center mb-8">
+        <div>
+            <h1 class="text-2xl font-bold text-orange-500">BOOYAH PANEL</h1>
+            <p id="userEmail" class="text-gray-400 text-sm">Loading user...</p>
+        </div>
+        <div class="glass p-3 rounded-xl text-center">
+            <p class="text-xs uppercase text-gray-400">Wallet Balance</p>
+            <p id="walletBalance" class="text-xl font-bold text-green-400">₹0</p>
+        </div>
+    </header>
+
+    <section>
+        <h2 class="text-xl font-semibold mb-4 border-l-4 border-orange-500 pl-2">Active Tournaments</h2>
+        <div id="tournamentContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <p class="text-gray-500">Searching for matches...</p>
+        </div>
+    </section>
+
+    <script>
+        // 1. YOUR FIREBASE CONFIGURATION
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+
+        // 2. FETCH TOURNAMENTS
+        function loadTournaments() {
+            const container = document.getElementById('tournamentContainer');
+            
+            db.collection("tournaments").where("status", "==", "open")
+                .onSnapshot((querySnapshot) => {
+                    container.innerHTML = ""; // Clear loader
+                    querySnapshot.forEach((doc) => {
+                        const data = doc.data();
+                        container.innerHTML += `
+                            <div class="glass p-5 rounded-2xl flex flex-col justify-between">
+                                <div>
+                                    <h3 class="text-lg font-bold mb-1">${data.title}</h3>
+                                    <p class="text-gray-400 text-sm mb-4">Time: ${data.schedule}</p>
+                                    <div class="flex justify-between mb-4">
+                                        <span class="text-xs bg-slate-800 px-2 py-1 rounded">Fee: ₹${data.entry_fee}</span>
+                                        <span class="text-xs bg-orange-900/30 text-orange-400 px-2 py-1 rounded">Prize: ₹${data.prize_pool}</span>
+                                    </div>
+                                </div>
+                                <button onclick="joinMatch('${doc.id}', ${data.entry_fee})" 
+                                    class="accent-gradient w-full py-2 rounded-lg font-bold hover:opacity-90 transition">
+                                    JOIN NOW
+                                </button>
+                            </div>
+                        `;
+                    });
+                });
+        }
+
+        // 3. JOIN MATCH LOGIC
+        async function joinMatch(id, fee) {
+            const user = auth.currentUser;
+            if (!user) return alert("Please Login First!");
+
+            const userRef = db.collection("users").document(user.uid);
+            
+            try {
+                await db.runTransaction(async (transaction) => {
+                    const userDoc = await transaction.get(userRef);
+                    const balance = userDoc.data().wallet_balance;
+
+                    if (balance < fee) {
+                        throw "Insufficient Balance!";
+                    }
+
+                    transaction.update(userRef, { wallet_balance: balance - fee });
+                    transaction.set(db.collection("participants").doc(), {
+                        tournament_id: id,
+                        uid: user.uid,
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                });
+                alert("Joined successfully! Room ID will be visible 15m before match.");
+            } catch (e) {
+                alert("Error: " + e);
+            }
+        }
+
+        // 4. AUTH LISTENERS
+        auth.onAuthStateChanged(user => {
+            if (user) {
+                document.getElementById('userEmail').innerText = user.email;
+                loadTournaments();
+                // Sync Wallet Balance
+                db.collection("users").doc(user.uid).onSnapshot(doc => {
+                    if(doc.exists) document.getElementById('walletBalance').innerText = "₹" + doc.data().wallet_balance;
+                });
+            } else {
+                // Redirect to login or show login modal
+                console.log("User logged out");
+            }
+        });
+    </script>
+</body>
+  </html>
+  
